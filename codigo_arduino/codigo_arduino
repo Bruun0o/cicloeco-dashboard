@@ -1,0 +1,134 @@
+#include "soc/soc.h"
+#include "soc/rtc_cntl_reg.h"
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <DHT11.h> 
+
+// 1. Suas credenciais
+const char* ssid = "Bemol_Educandos";
+const char* password = "deuS32295@";
+
+// 2. Credenciais do Supabase
+String supabase_url = "https://jclpabzrfsiykhxlmbic.supabase.co/rest/v1/leituras";
+String supabase_key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjbHBhYnpyZnNpeWtoeGxtYmljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4MzExNTMsImV4cCI6MjA5NDQwNzE1M30.PRLXWURVPRtJVrQSFyQDo43RbW5o7VD-QKrcOcF8LAI";
+
+// 3. Configuração dos Pinos
+const int pinoUmidadeSolo = 34; 
+const int pinoDHT11 = 4;        
+const int pinoRele = 27;        // <-- O pino da sua bomba de água!
+
+DHT11 dht11(pinoDHT11); 
+bool estadoBomba = false;       // Variável para guardar o estado atual da bomba
+
+void setup() {
+  Serial.begin(115200);
+  
+  // --- HACK 1: Ignorar queda de energia (Brownout Reset) ---
+  WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+
+  // --- HACK 2: Resistor virtual para o DHT11 ---
+  pinMode(pinoDHT11, INPUT_PULLUP);
+
+  // Configurando o Relé
+  pinMode(pinoRele, OUTPUT);
+  // IMPORTANTE: Módulos relé para Arduino costumam ligar em LOW e desligar em HIGH. 
+  // Iniciamos em HIGH para garantir que a bomba comece desligada.
+  digitalWrite(pinoRele, HIGH); 
+
+  WiFi.begin(ssid, password);
+  Serial.print("Conectando ao Wi-Fi");
+  while(WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWi-Fi Conectado!");
+}
+
+void loop() {
+  // --- HACK 3: SALVA-VIDAS DO WI-FI ---
+  if(WiFi.status() != WL_CONNECTED) {
+    Serial.println("\nWi-Fi caiu! Tentando reconectar...");
+    WiFi.disconnect();
+    WiFi.begin(ssid, password);
+    int tentativas = 0;
+    while(WiFi.status() != WL_CONNECTED && tentativas < 10) {
+      delay(1000);
+      Serial.print(".");
+      tentativas++;
+    }
+    Serial.println("\nWi-Fi Reconectado!");
+  }
+
+  // --- 4. LEITURA DOS SENSORES REAIS ---
+  int valorSolo = analogRead(pinoUmidadeSolo);
+  
+  // --- HACK 4: A sua calibração exata da água (1665) ---
+  int porcentagemSolo = map(valorSolo, 4095, 1665, 0, 100); 
+  if(porcentagemSolo > 100) porcentagemSolo = 100;
+  if(porcentagemSolo < 0) porcentagemSolo = 0;
+
+  float temperaturaAr = dht11.readTemperature();
+  int umidadeAr = dht11.readHumidity();
+
+  Serial.print("Solo: "); Serial.print(porcentagemSolo); Serial.print("% | ");
+  Serial.print("Temp: "); Serial.print(temperaturaAr); Serial.print("C | ");
+  Serial.print("Umid: "); Serial.print(umidadeAr); Serial.println("%");
+
+  if(WiFi.status() == WL_CONNECTED){
+    HTTPClient http;
+    
+    // --- 5. PERGUNTA AO BANCO DE DADOS: DEVO LIGAR A BOMBA? (HTTP GET) ---
+    // Essa URL mágica pega a ÚLTIMA ordem registrada no Supabase
+    String url_comando = supabase_url + "?select=bomba_ativa&order=id.desc&limit=1";
+    
+    http.begin(url_comando);
+    http.addHeader("apikey", supabase_key);
+    http.addHeader("Authorization", "Bearer " + supabase_key);
+    
+    int httpResponseCodeGet = http.GET();
+    if(httpResponseCodeGet > 0){
+      String payload = http.getString();
+      
+      StaticJsonDocument<200> docGet;
+      deserializeJson(docGet, payload);
+      
+      // Lê o valor retornado do banco (true ou false)
+      estadoBomba = docGet[0]["bomba_ativa"]; 
+      
+      // Aciona fisicamente o relé com base no banco de dados!
+      if(estadoBomba == true) {
+         digitalWrite(pinoRele, LOW); // Liga a bomba
+         Serial.println("COMANDO: Bomba LIGADA pelo banco de dados.");
+      } else {
+         digitalWrite(pinoRele, HIGH); // Desliga a bomba
+         Serial.println("COMANDO: Bomba DESLIGADA.");
+      }
+    }
+    http.end();
+    
+    // --- 6. ENVIA AS LEITURAS ATUAIS PARA A NUVEM (HTTP POST) ---
+    http.begin(supabase_url);
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("apikey", supabase_key);
+    http.addHeader("Authorization", "Bearer " + supabase_key);
+    
+    StaticJsonDocument<200> docPost;
+    docPost["umidade_solo"] = porcentagemSolo; 
+    docPost["temperatura"] = temperaturaAr;         
+    docPost["umidade_ar"] = umidadeAr;            
+    docPost["bomba_ativa"] = estadoBomba; // Registra como a bomba estava neste momento
+    
+    String requestBody;
+    serializeJson(docPost, requestBody);
+    
+    int httpResponseCodePost = http.POST(requestBody);
+    if(httpResponseCodePost > 0){
+      Serial.println("Tudo salvo com sucesso (201)!");
+    }
+    http.end();
+  }
+  
+  Serial.println("-----------------------------------");
+  delay(10000); 
+}
