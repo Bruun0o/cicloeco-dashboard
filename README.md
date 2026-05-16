@@ -1,16 +1,11 @@
-# React + Vite
+# 🌱 Projeto CicloEco
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+O **CicloEco** é uma solução de Internet das Coisas (IoT) focada em automação e sustentabilidade. O sistema monitora dados climáticos (temperatura e umidade do ar) e as condições da terra (umidade do solo) em tempo real através de um microcontrolador ESP32. 
 
-Currently, two official plugins are available:
+Os dados são enviados para um banco de dados na nuvem e exibidos em um Dashboard web moderno e responsivo. Além do monitoramento visual, o painel atua como um centro de comando, permitindo o acionamento remoto de uma bomba d'água para irrigação, criando um ciclo eficiente e inteligente de cuidado ambiental.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+### 🛠️ Tecnologias Utilizadas:
+* **Hardware:** ESP32, Sensor de Umidade do Solo, Sensor DHT11, Módulo Relé 5V e Mini Bomba D'água.
+* **Frontend:** React, Vite e biblioteca de ícones Lucide-React.
+* **Backend e Nuvem:** Supabase (PostgreSQL e API REST).
+* **Linguagens:** C++ (Arduino IDE) e JavaScript.
